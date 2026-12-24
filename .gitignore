@@ -1,0 +1,7 @@
+node_modules/
+.pi/
+pi-worker-demo/
+first-job/
+first-export/
+*.sqlite*
+.env
