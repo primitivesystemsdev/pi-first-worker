@@ -37,6 +37,8 @@ Review any trust prompt. Select **/first-job** from the slash menu. If the
 command is missing, quit. Unrecognized text can reach a model. Neither
 command needs a model, API key or hosted job.
 
+To use the commands across sessions, [install them for one project](#keep-the-commands-in-one-project).
+
 ## Pick up the same request after leaving Pi
 
 Enter `./report.ts#total` for the sample. For your own job use a named
@@ -83,6 +85,51 @@ host. It can contain inputs and results.
 Select **/first-export** in an empty private project and confirm.
 It creates `first-export/`, generates 100,000 rows in a separate process,
 retries the same export and checks the digest and an idle queue.
+
+## Keep the commands in one project
+
+If you use Pi here regularly, [install the package locally](https://docs.earendil.com/pi/latest/packages).
+Start in a private project you already trust in Pi. Review the
+[extension](https://github.com/primitivesystemsdev/pi-first-worker/blob/b6156034b6a9427b20a0ac3deeb7e46101cceec1/index.js)
+and its [lockfile](https://github.com/primitivesystemsdev/pi-first-worker/blob/b6156034b6a9427b20a0ac3deeb7e46101cceec1/package-lock.json)
+at the pinned commit first. This writes `.pi/settings.json`. If you share
+that file, other people who trust the project can load the extension too.
+
+```sh
+worker_repo=github.com/primitivesystemsdev/pi-first-worker
+worker_rev=b6156034b6a9427b20a0ac3deeb7e46101cceec1
+npm_config_ignore_scripts=true pi install --local "git:$worker_repo@$worker_rev" &&
+pi list &&
+test "$(git -C ".pi/git/$worker_repo" rev-parse HEAD)" = "$worker_rev" &&
+printf 'Checked out %s\n' "$worker_rev"
+```
+
+Look for the same commit under **Project packages** and after **Checked out**.
+Restart Pi from this directory without `-e` or `--no-extensions`. The latter
+hides installed extensions. Other enabled extensions can load as usual.
+
+```sh
+pi --offline --no-session --no-tools --no-mcp \
+  --no-skills --no-prompt-templates --no-context-files
+```
+
+To change revisions, review another full commit and repeat the install block
+with that `worker_rev`. Pi 1.11.0 can report a new revision as up to date
+when `pi update` actually kept the old pin. Keep your work outside Pi's
+managed checkout. Pi replaces its contents when switching commits.
+
+To remove the commands, quit Pi and run this from the same project.
+
+```sh
+pi remove --local git:github.com/primitivesystemsdev/pi-first-worker &&
+pi list
+```
+
+The entry should disappear from **Project packages**. Pi may leave an empty
+package list and `.pi/git/.gitignore`. Personal installs and the separate
+`-e` cache are unaffected. A pending job stays in `first-job/`. You can
+[finish it in a terminal](#pick-up-the-same-request-after-leaving-pi)
+even after removing the extension.
 
 ## Verify the extension
 
