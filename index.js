@@ -128,19 +128,22 @@ async function stageJob(ctx, cwd, changed, node) {
     // Use only the newly generated worker for the request and readbacks. Never import the app from Pi.
     problem = "Check the relative entry and export name. Preserve any existing first-job directory.";
     await node(cwd, [cli, "--init", "--from", spec]);
-    problem = "Before retrying, run node first-job/worker.mjs status report-1.";
+    const checkSaved = "In the original trusted project, review first-job/worker.mjs. Check the original bytes with\n" +
+      "node first-job/worker.mjs confirm report-1 < sample.json\n" +
+      "Read the JSON status. Stop on conflict or error.";
+    problem = "Save unconfirmed. Don't resubmit. " + checkSaved;
     const pending = { id: "report-1", status: "pending" };
     const request = await node(dir, ["worker.mjs", "request", pending.id], input);
     assert.deepEqual(JSON.parse(request.stdout), pending);
-    const saved = await node(dir, ["worker.mjs", "status", pending.id]);
+    const saved = await node(dir, ["worker.mjs", "confirm", pending.id], input);
     assert.deepEqual(JSON.parse(saved.stdout), pending);
-    problem = "report-1 was saved, but counts are unavailable. Check node first-job/worker.mjs status report-1.";
+    problem = "report-1 was saved, but counts are unavailable. " + checkSaved;
     const counts = JSON.parse((await node(dir, ["worker.mjs", "summary"])).stdout);
     assert.ok(Number.isSafeInteger(counts.pending) && Number.isSafeInteger(counts.completed));
     ui.notify(`Saved report-1. Queue has ${counts.pending} pending and ${counts.completed} completed.\n` +
-      "Review first-job/job.json and your code. In a new terminal at the same root, run\n" +
-      "node first-job/worker.mjs status report-1\n" +
+      checkSaved + "\nIf pending and no worker is active, review first-job/job.json and your code before running\n" +
       "node first-job/worker.mjs work-next --id report-1\n" +
+      "If succeeded, read the saved result with\n" +
       "node first-job/worker.mjs result report-1\n" +
       "node first-job/worker.mjs summary", "info");
   } catch {

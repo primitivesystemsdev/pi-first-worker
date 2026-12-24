@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -142,8 +142,15 @@ test("first-job saves the original request without loading the function, then No
   assert.deepEqual(notices, ["info"]);
   const worker = (...args) => JSON.parse(execFileSync(process.execPath,
     ["first-job/worker.mjs", ...args], { cwd, env: {}, timeout: 10000 }));
+  const confirm = input => JSON.parse(execFileSync(process.execPath,
+    ["first-job/worker.mjs", "confirm", "report-1"], { cwd, env: {}, input, timeout: 10000 }));
+  const database = join(cwd, "first-job", "requests.sqlite");
+  const before = readFileSync(database);
+  assert.deepEqual(confirm(sample), { id: "report-1", status: "pending" });
+  assert.deepEqual(confirm(sample.trim()), { id: "report-1", status: "conflict" });
+  assert.deepEqual(readFileSync(database), before);
   assert.deepEqual(worker("status", "report-1"), { id: "report-1", status: "pending" });
-  const db = new DatabaseSync(join(cwd, "first-job", "requests.sqlite"), { readOnly: true });
+  const db = new DatabaseSync(database, { readOnly: true });
   try {
     assert.equal(db.prepare("SELECT input FROM requests").get().input, sample);
   } finally {
@@ -152,6 +159,7 @@ test("first-job saves the original request without loading the function, then No
   assert.ok(!readdirSync(cwd).includes("loaded"));
   const receipt = worker("work-next");
   assert.equal(receipt.status, "succeeded");
+  assert.deepEqual(confirm(sample), receipt);
   assert.deepEqual(worker("result", "report-1"), { total: 19 });
   assert.equal(readFileSync(join(cwd, "loaded"), "utf8"), "yes");
   await command("", ctx);
@@ -168,6 +176,21 @@ test("first-job saves the original request without loading the function, then No
   assert.equal(readFileSync(join(dir, "worker.mjs"), "utf8"), replacement);
   assert.ok(!readdirSync(dir).includes("ran"));
   assert.deepEqual(readFileSync(join(dir, "requests.sqlite")), prior);
+});
+
+test("an interrupted readback directs the user to confirm without another save", async t => {
+  const { cwd, ctx, command } = fixture(t, "first-job");
+  writeFileSync(join(cwd, "report.mjs"), "export const total = n => n;");
+  writeFileSync(join(cwd, "sample.json"), "19\n");
+  ctx.ui.input = async () => "./report.mjs#total";
+  // Interrupt between the successful save and the separate readback.
+  ctx.isProjectTrusted = () => !existsSync(join(cwd, "first-job", "requests.sqlite"));
+  let message;
+  ctx.ui.notify = text => { message = text; };
+  await command("", ctx);
+  assert.match(message, /Don't resubmit/);
+  assert.ok(message.includes("node first-job/worker.mjs confirm report-1 < sample.json"));
+  assert.doesNotMatch(message, /work-next/);
 });
 
 test("a missing project or a declined prompt cannot start a job", async (t) => {
@@ -197,6 +220,7 @@ test("an early exit or changed entry leaves one saved request for a later proces
   ctx.ui.notify = (text) => { message = text; };
   await command("", ctx);
   assert.match(message, /1 pending and 0 completed/);
+  assert.ok(message.includes("node first-job/worker.mjs confirm report-1 < sample.json"));
   assert.match(message, /work-next --id report-1/);
 
   const worker = (...args) => JSON.parse(execFileSync(process.execPath,
