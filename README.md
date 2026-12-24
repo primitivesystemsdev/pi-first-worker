@@ -1,2 +1,94 @@
-# pi-first-worker
-Queue a TypeScript job from Pi and finish it after the terminal closes. Two local commands for Node.js and SQLite.
+# Save a TypeScript job from Pi
+
+`/first-job` saves a request in SQLite. You can quit Pi before your function
+runs, finish the job from a terminal, then read the result by ID.
+`/first-export` runs a complete synthetic CSV exercise instead.
+
+## Load the commands once
+
+Use the npm build of [Pi](https://pi.dev/) 1.11.0, Git, Node 24.24.0+ on
+24.x and npm 11. Start in a private project you trust. To try the sample
+first, make a fresh directory in Bash or Zsh. Stop if a command fails.
+
+```sh
+mkdir -m 700 pi-worker-demo &&
+cd pi-worker-demo &&
+printf '%s\n' 'export function total({ orders }: { orders: number[] }) {' \
+  '  return { total: orders.reduce((a, b) => a + b, 0) }' '}' > report.ts &&
+printf '%s\n' '{"orders":[7,12]}' > sample.json
+```
+
+Review the [extension](index.js) and its [one locked dependency](package-lock.json).
+Extensions run with your permissions. Set `REV` to the full commit ID you
+reviewed in this repository, then run
+
+```sh
+npm_config_ignore_scripts=true pi --no-session --no-tools --no-mcp \
+  --no-extensions --no-skills --no-prompt-templates --no-context-files \
+  -e "git:github.com/primitivesystemsdev/pi-first-worker@${REV:?set REV}"
+```
+
+Pi fetches the Git source and installs [first-worker 0.9.0](https://www.npmjs.com/package/@primitivesystemsdev/first-worker/v/0.9.0)
+in its package cache on first use. The `-e` flag loads the extension for this
+invocation without adding it to your settings. You can add `--offline` after
+the first successful load. Keep the cache private.
+
+Review any trust prompt. Select **/first-job** from the slash menu. If the
+command is missing, quit. Unrecognized text can reach a model. Neither
+command needs a model, API key or hosted job.
+
+## Pick up the same request after leaving Pi
+
+Enter `./report.ts#total` for the sample. For your own job use a named
+export from a project-relative ESM file and put up to 256 KiB of synthetic
+JSON in `sample.json`. Use a repeatable calculation. Keep quick sums like
+this one inline in a real application.
+
+Check the destination before confirming. Pi creates `first-job/`, saves
+the original input as `report-1` and checks its status without importing
+your function. Expect one pending job and zero completed. The command
+refuses an existing worker directory.
+
+Quit Pi. Open a fresh terminal in the same project. Review the generated
+worker, `first-job/job.json`, your module and its imports. The pickup runs
+your code with your normal permissions.
+
+```sh
+node first-job/worker.mjs status report-1 &&
+node first-job/worker.mjs work-next --id report-1 &&
+node first-job/worker.mjs result report-1 &&
+node first-job/worker.mjs summary
+```
+
+Expect a pending receipt, a successful pickup, `{"total":19}` and
+`{"pending":0,"completed":1}`. Keep the database private on one persistent
+host. It can contain inputs and results.
+
+## Recover an interrupted job
+
+- Lost a reply? Check `status report-1`. Read a completed result or retry a
+  pending job by the same ID after checking for an active worker. Two
+  pickups can race. Keep external effects safe to repeat.
+- A function that calls `process.exit(0)` before returning JSON makes
+  pickup fail and leaves the request pending. Check why it exited before
+  retrying. Return a JSON value for a valid empty result.
+- If the entry file changed, restore its reviewed bytes and dependencies
+  before pickup. The worker checks the entry file only. Review any change
+  to the generated worker itself before running it.
+- `summary` counts the whole queue. Running jobs still count as pending.
+  A missing queue or failed read means the counts are unknown.
+
+## Try the CSV exercise
+
+Select **/first-export** in an empty private project and confirm.
+It creates `first-export/`, generates 100,000 rows in a separate process,
+retries the same export and checks the digest and an idle queue.
+
+## Verify the extension
+
+From a reviewed checkout, run `npm ci --ignore-scripts --no-audit --no-fund`
+and `npm test`. Tests use simulated terminal choices and real local workers.
+The extension registers only the two slash commands.
+
+Adapted from the [Pi example](https://github.com/primitivesystemsdev/examples/tree/3faa6a3e27116377d861639d9469af1fa2569dec/examples/pi-first-export).
+The [extension](index.js) and [tests](index.test.js) are first-party examples covered by the [MIT license](LICENSE).

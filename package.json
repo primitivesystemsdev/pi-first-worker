@@ -1,0 +1,19 @@
+{
+  "name": "pi-first-worker",
+  "private": true,
+  "description": "Save a TypeScript job from Pi, then finish it in another Node process.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.24.0 <25"
+  },
+  "pi": {
+    "extensions": ["./index.js"]
+  },
+  "scripts": {
+    "test": "node --test index.test.js"
+  },
+  "dependencies": {
+    "@primitivesystemsdev/first-worker": "0.9.0"
+  }
+}
