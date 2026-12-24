@@ -14,7 +14,7 @@ first, make a fresh directory in Bash or Zsh. Stop if a command fails.
 mkdir -m 700 pi-worker-demo &&
 cd pi-worker-demo &&
 printf '%s\n' 'export function total({ orders }: { orders: number[] }) {' \
-  '  return { total: orders.reduce((a, b) => a + b, 0) }' '}' > report.ts &&
+  '  return { total: orders.reduce((a, b) => a + b, 0) }' '}' > report.mts &&
 printf '%s\n' '{"orders":[7,12]}' > sample.json
 ```
 
@@ -41,10 +41,14 @@ To use the commands across sessions, [install them for one project](#keep-the-co
 
 ## Pick up the same request after leaving Pi
 
-Enter `./report.ts#total` for the sample. For your own job use a named
-export from a project-relative ESM file and put up to 256 KiB of synthetic
-JSON in `sample.json`. Use a repeatable calculation. Keep quick sums like
-this one inline in a real application.
+Enter `./report.mts#total` for the sample. [Node treats `.mts` as ESM](https://nodejs.org/docs/latest-v24.x/api/typescript.html#determining-module-system)
+even if a parent `package.json` sets `"type": "commonjs"`. In a CommonJS app,
+choose `.mts` for a new TypeScript module with ESM exports before saving a
+request. Keep any existing worker with its original entry and queue.
+
+For your own job use a named export from a project-relative ESM file and put
+up to 256 KiB of synthetic JSON in `sample.json`. Use a repeatable calculation.
+Keep quick sums like this one inline in a real application.
 
 Check the destination before confirming. Pi creates `first-job/`, saves
 the original input as `report-1` and checks the saved bytes and job
