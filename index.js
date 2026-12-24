@@ -86,14 +86,17 @@ export default function firstExport(pi) {
 
 async function stageJob(ctx, cwd, changed, node) {
   const { ui, signal } = ctx;
-  const spec = await ui.input("ESM file and named export", "./src/report.ts#buildReport", { signal });
+  const spec = await ui.input("ESM file and named export", "./report.mts#total", { signal });
   if (!spec || signal?.aborted || changed()) return;
   if (!spec.startsWith("./") || /[\x00-\x1f\x7f]/.test(spec))
-    return ui.notify("Use ./src/report.ts#buildReport or a named .mjs export.", "warning");
+    return ui.notify("Use ./report.mts#total or a named export from a .ts or .mjs file.", "warning");
 
   const dir = join(cwd, "first-job");
+  const hint = spec.includes(".ts#")
+    ? "\nIf the nearest package.json declares CommonJS, cancel and choose an .mts file for ESM."
+    : "";
   const yes = await ui.confirm("Save one pending request?",
-    `Read synthetic sample.json and ${spec}. Create ${dir} and store the input in SQLite. Your function will not run.`,
+    `Read synthetic sample.json and ${spec}. Create ${dir} and store the input in SQLite. Your function will not run.${hint}`,
     { signal });
   if (yes !== true || signal?.aborted || changed()) return;
 

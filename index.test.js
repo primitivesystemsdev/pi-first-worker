@@ -126,6 +126,35 @@ test("first-job stops before setup on cancellation, a trust change or invalid in
   assert.deepEqual(readdirSync(cwd).sort(), ["sample.json", "sum.mjs"]);
 });
 
+test("first-job can run the suggested ESM sample in a CommonJS project", async (t) => {
+  const { cwd, ctx, command, notices } = fixture(t, "first-job");
+  const manifest = join(cwd, "package.json");
+  writeFileSync(manifest, '{"type":"commonjs"}');
+  const sample = '{"orders":[7,12]}\n';
+  writeFileSync(join(cwd, "sample.json"), sample);
+  writeFileSync(join(cwd, "report.mts"),
+    "export function total({ orders }: { orders: number[] }) { return { total: orders.reduce((a,b) => a+b, 0) }; }");
+
+  ctx.ui.input = async () => "./report.ts#total";
+  ctx.ui.confirm = async (_, message) => {
+    assert.match(message, /CommonJS.*cancel.*\.mts/);
+    return false;
+  };
+  await command("", ctx);
+  assert.ok(!existsSync(join(cwd, "first-job")));
+
+  ctx.ui.input = async (_, hint) => hint;
+  ctx.ui.confirm = async () => true;
+  await command("", ctx);
+  assert.deepEqual(notices, ["info"]);
+  const worker = (args, input) => JSON.parse(execFileSync(process.execPath,
+    ["first-job/worker.mjs", ...args], { cwd, env: {}, input, timeout: 10000 }));
+  assert.equal(worker(["confirm", "report-1"], sample).status, "pending");
+  assert.equal(worker(["work-next", "--id", "report-1"]).status, "succeeded");
+  assert.deepEqual(worker(["result", "report-1"]), { total: 19 });
+  assert.equal(readFileSync(manifest, "utf8"), '{"type":"commonjs"}');
+});
+
 test("first-job saves the original request without loading the function, then Node picks it up", async (t) => {
   const { cwd, ctx, command, notices } = fixture(t, "first-job");
   const sample = '{ "orders": [7, 12] }\r\n';
