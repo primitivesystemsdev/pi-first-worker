@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync, chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  symlinkSync, unlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import firstExport from "./index.js";
@@ -13,7 +16,7 @@ function fixture(t, name = "first-export") {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const commands = [];
   firstExport({ registerCommand: (name, { handler }) => commands.push({ name, handler }) });
-  assert.deepEqual(commands.map(c => c.name), ["first-export", "first-job"]);
+  assert.deepEqual(commands.map(c => c.name), ["first-export", "first-job", "check-first-job"]);
   const notices = [];
   const ctx = {
     cwd, hasUI: true, mode: "tui", isProjectTrusted: () => true,
@@ -25,7 +28,56 @@ function fixture(t, name = "first-export") {
       notify: (_, level) => notices.push(level),
     },
   };
-  return { cwd, ctx, notices, command: commands.find(c => c.name === name).handler };
+  const find = name => commands.find(c => c.name === name).handler;
+  return { cwd, ctx, notices, command: find(name), checkCommand: find("check-first-job") };
+}
+
+// Save a real job but lose the reply, then offer /check-first-job in the same project.
+async function lostReply(t) {
+  const { cwd, ctx, command, checkCommand } = fixture(t, "first-job");
+  const dir = join(cwd, "first-job");
+  const queue = join(dir, "requests.sqlite");
+  const sample = join(cwd, "sample.json");
+  writeFileSync(sample, '{ "orders": [700001, 120003] }\r\n');
+  writeFileSync(join(cwd, "report.mjs"), `
+    import { writeFileSync } from "node:fs";
+    writeFileSync(new URL("./loaded", import.meta.url), "yes");
+    export const total = ({ orders }) => ({ total: orders.reduce((a, b) => a + b, 0) });
+  `);
+  let notice;
+  ctx.ui.notify = (message, level) => { notice = { message, level }; };
+  ctx.ui.input = async () => "./report.mjs#total";
+  ctx.isProjectTrusted = () => !existsSync(queue);
+  await command("", ctx);
+  assert.match(notice.message, /Save unconfirmed[\s\S]*\/check-first-job/);
+  ctx.isProjectTrusted = () => true;
+
+  let prompts = 0;
+  async function check(duringPrompt = () => true, options = {}) {
+    notice = undefined;
+    prompts = 0;
+    const run = { ...ctx, ...options };
+    run.ui = { ...ctx.ui, confirm: async (title, message, { signal }) => {
+      prompts++;
+      assert.ok(message.includes(dir));
+      assert.equal(signal, run.signal);
+      return duringPrompt(run);
+    } };
+    await checkCommand("", run);
+    return { ...notice, prompts };
+  }
+  // No advice to run or read the job unless its status was confirmed.
+  async function refuses(expected, duringPrompt, options) {
+    const before = existsSync(queue) && readFileSync(queue);
+    const result = await check(duringPrompt, options);
+    assert.match(result.message, expected);
+    assert.notEqual(result.level, "info");
+    assert.doesNotMatch(result.message, /work-checked|result-checked|820004/);
+    assert.deepEqual(existsSync(queue) && readFileSync(queue), before);
+    assert.ok(!existsSync(join(cwd, "loaded")));
+    return result;
+  }
+  return { cwd, ctx, dir, queue, sample, check, checkCommand, refuses };
 }
 
 test("only an explicitly confirmed command in the same trusted terminal project can write", async (t) => {
@@ -219,8 +271,137 @@ test("an interrupted readback directs the user to confirm without another save",
   await command("", ctx);
   assert.match(message, /Don't resubmit/);
   assert.ok(message.includes("node first-job/worker.mjs confirm report-1 < sample.json"));
-  assert.doesNotMatch(message, /work-next/);
+  assert.doesNotMatch(message, /work-next|work-checked/);
 });
+
+test("check-first-job recovers a lost reply and its terminal commands finish the job",
+  { skip: process.platform === "win32" }, async t => {
+    const { cwd, queue, check } = await lostReply(t);
+    // Run the printed blocks as shown, from an unrelated directory.
+    const blocks = message => message.match(/^cd .*&&\n(?:node .*(?:\n|$))+/gm);
+    const shell = block => execFileSync("/bin/sh", ["-c", block],
+      { cwd: tmpdir(), env: { PATH: dirname(process.execPath) }, encoding: "utf8", timeout: 30000 });
+
+    const before = readFileSync(queue);
+    const pending = await check();
+    assert.equal(pending.level, "info");
+    assert.match(pending.message, /pending[\s\S]*no other worker is running/);
+    assert.ok(pending.message.includes(
+      "node first-job/worker.mjs work-checked report-1 --timeout-ms 120000 < sample.json"));
+    assert.deepEqual(readFileSync(queue), before);
+    assert.ok(!existsSync(join(cwd, "loaded")));
+
+    const [pickup] = blocks(pending.message);
+    shell(pickup);
+    assert.ok(existsSync(join(cwd, "loaded")));
+
+    const done = await check();
+    assert.equal(done.level, "info");
+    assert.ok(done.message.includes("node first-job/worker.mjs result-checked report-1 < sample.json"));
+    assert.doesNotMatch(done.message, /work-checked|820004|[0-9a-f]{64}/);
+    const [read] = blocks(done.message);
+    assert.deepEqual(JSON.parse(shell(read)), { total: 820004 });
+  });
+
+test("check-first-job stops on different, invalid or missing input and a changed plan", async t => {
+  const { dir, sample, refuses } = await lostReply(t);
+  const original = readFileSync(sample, "utf8");
+  writeFileSync(sample, original.trim());
+  assert.equal((await refuses(/differs/)).level, "warning");
+  for (const invalid of ["{", '{"amount":9007199254740993}', " ".repeat(262145)]) {
+    writeFileSync(sample, invalid);
+    await refuses(/Restore the original sample/);
+  }
+  rmSync(sample);
+  await refuses(/Restore the original sample/);
+  writeFileSync(sample, original);
+
+  const job = join(dir, "job.json");
+  const plan = readFileSync(job, "utf8");
+  await refuses(/changed during review/, () => {
+    appendFileSync(job, "\n");
+    return true;
+  });
+  const changed = plan.replaceAll("total", "other");
+  assert.notEqual(changed, plan);
+  writeFileSync(job, changed);
+  await refuses(/differs|Could not confirm/);
+});
+
+test("check-first-job respects cancellation and trust or directory changes", async t => {
+  const { cwd, ctx, check, checkCommand, refuses } = await lostReply(t);
+  await assert.rejects(checkCommand("", { ...ctx, hasUI: false }), /Pi terminal/);
+  await assert.rejects(checkCommand("", { ...ctx, mode: "rpc" }), /Pi terminal/);
+  await checkCommand("report-2", { ...ctx, ui: {
+    confirm: () => assert.fail("unexpected confirmation"),
+    notify: message => assert.equal(message, "Usage: /check-first-job"),
+  } });
+  assert.equal((await refuses(/project you trust/, undefined, { isProjectTrusted: () => false })).prompts, 0);
+  for (const answer of [false, undefined, "yes"]) {
+    const declined = await check(() => answer);
+    assert.equal(declined.prompts, 1);
+    assert.equal(declined.message, undefined);
+  }
+
+  const controller = new AbortController();
+  await refuses(/unconfirmed/, () => {
+    controller.abort();
+    return true;
+  }, { signal: controller.signal });
+  await refuses(/unconfirmed/, run => {
+    run.isProjectTrusted = () => false;
+    return true;
+  });
+  await refuses(/unconfirmed/, run => {
+    run.cwd = join(cwd, "other");
+    return true;
+  });
+});
+
+test("check-first-job never runs a substituted worker", async t => {
+  const { cwd, dir, refuses } = await lostReply(t);
+  const attack = `\nimport { writeFileSync as w } from "node:fs"; w(${JSON.stringify(join(cwd, "ran"))}, "yes");`;
+  for (const name of ["worker.mjs", "check-job-input.mjs"]) {
+    const file = join(dir, name);
+    const original = readFileSync(file);
+    appendFileSync(file, attack);
+    assert.equal((await refuses(/doesn't match/)).prompts, 0);
+    writeFileSync(file, original);
+    await refuses(/changed during review/, () => {
+      appendFileSync(file, attack);
+      return true;
+    });
+    writeFileSync(file, original);
+  }
+  assert.ok(!existsSync(join(cwd, "ran")));
+});
+
+test("check-first-job rejects links, shared folders and a missing queue",
+  { skip: process.platform === "win32" }, async t => {
+    const { cwd, dir, queue, sample, refuses } = await lostReply(t);
+    const links = [
+      [join(dir, "worker.mjs"), /doesn't match/],
+      [join(dir, "check-job-input.mjs"), /doesn't match/],
+      [join(dir, "job.json"), /job\.json is missing/],
+      [queue, /queue is missing/],
+      [sample, /Restore the original sample/],
+      [dir, /No original first-job/],
+    ];
+    for (const [path, reason] of links) {
+      const moved = join(cwd, "moved");
+      renameSync(path, moved);
+      symlinkSync(moved, path);
+      await refuses(reason);
+      unlinkSync(path);
+      renameSync(moved, path);
+    }
+    chmodSync(cwd, 0o777);
+    await refuses(/only you can write/);
+    chmodSync(cwd, 0o700);
+    rmSync(queue);
+    assert.equal((await refuses(/queue is missing/)).prompts, 0);
+    assert.ok(!existsSync(queue));
+  });
 
 test("a missing project or a declined prompt cannot start a job", async (t) => {
   const { cwd, ctx, command, notices } = fixture(t, "first-job");
@@ -250,7 +431,8 @@ test("an early exit or changed entry leaves one saved request for a later proces
   await command("", ctx);
   assert.match(message, /1 pending and 0 completed/);
   assert.ok(message.includes("node first-job/worker.mjs confirm report-1 < sample.json"));
-  assert.match(message, /work-next --id report-1/);
+  assert.ok(message.includes("node first-job/worker.mjs work-checked report-1 --timeout-ms 120000 < sample.json"));
+  assert.ok(message.includes("node first-job/worker.mjs result-checked report-1 < sample.json"));
 
   const worker = (...args) => JSON.parse(execFileSync(process.execPath,
     ["first-job/worker.mjs", ...args], { cwd, env: {}, timeout: 10000 }));
