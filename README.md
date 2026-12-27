@@ -1,7 +1,8 @@
 # Save a TypeScript job from Pi
 
-`/first-job` saves a request in SQLite. You can quit Pi before your function
-runs, finish the job from a terminal, then read the result by ID.
+`/first-job` saves a request in SQLite. Close Pi, reopen the project and
+use `/check-first-job` to see whether the save went through. You can finish
+the job in a terminal and read its result by ID.
 `/first-export` runs a complete synthetic CSV exercise instead.
 
 ## Load the commands once
@@ -28,14 +29,14 @@ npm_config_ignore_scripts=true pi --no-session --no-tools --no-mcp \
   -e "git:github.com/primitivesystemsdev/pi-first-worker@${REV:?set REV}"
 ```
 
-Pi fetches the Git source and installs [first-worker 0.11.0](https://www.npmjs.com/package/@primitivesystemsdev/first-worker/v/0.11.0)
+Pi fetches the Git source and installs [first-worker 0.54.0](https://www.npmjs.com/package/@primitivesystemsdev/first-worker/v/0.54.0)
 in its package cache on first use. The `-e` flag loads the extension for this
 invocation without adding it to your settings. You can add `--offline` after
 the first successful load. Keep the cache private.
 
 Review any trust prompt. Select **/first-job** from the slash menu. If the
-command is missing, quit. Unrecognized text can reach a model. Neither
-command needs a model, API key or hosted job.
+command is missing, quit. Unrecognized text can reach a model. These three
+commands work without a model, API key or hosted job.
 
 To use the commands across sessions, [install them for one project](#keep-the-commands-in-one-project).
 
@@ -55,44 +56,70 @@ the original input as `report-1` and checks the saved bytes and job
 definition without importing your function. Expect one pending job and
 zero completed. The command refuses an existing worker directory.
 
-Quit Pi. Open a fresh terminal in the same project. Review the generated
-worker, `first-job/job.json`, your module and its imports. If Pi closed
-before you saw a receipt, use this same check. Keep the original
-`sample.json`, including spaces and line endings.
+## Check the save after a restart
+
+Quit Pi, even if the reply never appeared. Keep the original project and
+`sample.json`, including spaces and line endings. From that directory,
+[load the same revision](#load-the-commands-once) again. Pick
+**/check-first-job** from the slash menu. Leave out the setup step that
+writes the sample files.
+
+Review `first-job/worker.mjs` and `first-job/job.json` before confirming.
+The extension checks the generated worker and input parser against its
+installed package. It asks the worker to compare the input and job
+definition with the saved request. This check won't run your function,
+resubmit the job or show the input or result. Keep the project private
+and stable while you check it.
+
+If you closed Pi or removed the extension, you can make the same
+comparison from the original project with the reviewed worker.
 
 ```sh
 node first-job/worker.mjs confirm report-1 < sample.json
 ```
 
-This reads the queue without saving a request or running the function.
-Read the JSON `status` before continuing.
+Read the status before continuing. A successful command can report a conflict.
 
-- `pending` means the request matches. If no worker is active, run the
-  commands below. Pickup runs your code with your normal permissions.
-- `succeeded` means the request matches and the result is ready. Skip
-  `work-next` and run the last two commands.
-- Stop on `conflict`, even though the comparison exits successfully. The
-  input or job definition differs. A failed check leaves the save
-  unconfirmed. Keep the original queue and don't resubmit.
+- **Pending.** The request matches. Review your module and its imports.
+  If no worker is active, use the pickup command below. It runs your
+  code with your normal permissions and a two-minute limit.
+- **Succeeded.** The request matches and the result is ready.
+  [Read the result](#read-the-result) without another pickup.
+- **Conflict or error.** Stop. Keep the queue and original files. A
+  different job definition or even an extra newline can change the match.
+  A missing queue leaves the save unconfirmed. Don't resubmit.
+
+Only for a matching pending request, run
 
 ```sh
-node first-job/worker.mjs work-next --id report-1 &&
-node first-job/worker.mjs result report-1 &&
+node first-job/worker.mjs work-checked report-1 --timeout-ms 120000 < sample.json &&
+node first-job/worker.mjs confirm report-1 < sample.json
+```
+
+### Read the result
+
+After a `succeeded` receipt, run
+
+```sh
+node first-job/worker.mjs result-checked report-1 < sample.json &&
 node first-job/worker.mjs summary
 ```
 
-Expect a pending receipt, a successful pickup, `{"total":19}` and
-`{"pending":0,"completed":1}`. Keep the database private on one persistent
-host. It can contain inputs and results.
+Expect `{"total":19}` and `{"pending":0,"completed":1}`. The checked commands
+compare the input again at pickup and read time. Keep the database private
+on one persistent host. It can contain inputs and results.
 
 ## Recover an interrupted job
 
-- Lost a reply? [Check the original bytes](#pick-up-the-same-request-after-leaving-pi)
+- Lost a reply? [Check the original bytes](#check-the-save-after-a-restart)
   before pickup. Two workers can race. Keep external effects safe to repeat.
-- Workers generated before 0.11.0 lack `confirm`. Keep the original
-  worker with its queue. `node first-job/worker.mjs status report-1` checks
-  the ID alone. Stop if you can't establish that the input matches.
-  Updating Pi's extension leaves existing workers unchanged.
+- Already using the [0.11.0 worker](https://github.com/primitivesystemsdev/pi-first-worker/tree/e1be504de35d2b9a6e2b7a60efe47f63cc183ebd#pick-up-the-same-request-after-leaving-pi)?
+  Keep it with its queue and use that revision's terminal steps. Updating
+  the extension leaves existing workers alone. This version refuses to run
+  a different worker from `/check-first-job`.
+- Workers generated before 0.11.0 lack `confirm`.
+  `node first-job/worker.mjs status report-1` checks the ID alone.
+  Stop if you can't establish that the input matches.
 - A function that calls `process.exit(0)` before returning JSON makes
   pickup fail and leaves the request pending. Check why it exited before
   retrying. Return a JSON value for a valid empty result.
@@ -148,14 +175,14 @@ pi list
 The entry should disappear from **Project packages**. Pi may leave an empty
 package list and `.pi/git/.gitignore`. Personal installs and the separate
 `-e` cache are unaffected. A pending job stays in `first-job/`. You can
-[finish it in a terminal](#pick-up-the-same-request-after-leaving-pi)
+[finish it in a terminal](#check-the-save-after-a-restart)
 even after removing the extension.
 
 ## Verify the extension
 
 From a reviewed checkout, run `npm ci --ignore-scripts --no-audit --no-fund`
 and `npm test`. Tests use simulated terminal choices and real local workers.
-The extension registers only the two slash commands.
+The extension registers only the three slash commands.
 
 Adapted from the [Pi example](https://github.com/primitivesystemsdev/examples/tree/3faa6a3e27116377d861639d9469af1fa2569dec/examples/pi-first-export).
 The [extension](index.js) and [tests](index.test.js) are first-party examples covered by the [MIT license](LICENSE).
