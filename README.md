@@ -137,13 +137,17 @@ retries the same export and checks the digest and an idle queue.
 
 ## Keep the commands in one project
 
-If you use Pi here regularly, [install the package locally](https://docs.earendil.com/pi/latest/packages).
-Start in a private project you already trust in Pi. Set `REV` to the
-full commit ID you reviewed [above](#load-the-commands-once). This writes
-`.pi/settings.json`. If you share that file, other people who trust the
-project can load the extension too.
+To use all three commands across sessions, [install the package locally](https://docs.earendil.com/pi/latest/packages).
+This example uses the npm build of Pi 1.11.0 and first-worker 0.54.0.
+Review the [pinned extension](https://github.com/primitivesystemsdev/pi-first-worker/tree/8b91faf465d4213169e595485bcd60b114555e90)
+before running this in a private project you trust.
+
+Pi saves the pin in `.pi/settings.json`. If you commit that file, Pi can
+install the extension for others who trust the project. Review any trust
+prompt during install or startup. If you decline, Pi skips project commands.
 
 ```sh
+REV=8b91faf465d4213169e595485bcd60b114555e90
 worker_repo=github.com/primitivesystemsdev/pi-first-worker
 npm_config_ignore_scripts=true pi install --local "git:$worker_repo@${REV:?set REV}" &&
 pi list &&
@@ -160,8 +164,11 @@ pi --offline --no-session --no-tools --no-mcp \
   --no-skills --no-prompt-templates --no-context-files
 ```
 
-To change revisions, review another full commit and repeat the install block
-with `REV` set to that commit. Pi 1.11.0 can report a new revision as up to date
+Look for **/first-job**, **/check-first-job** and **/first-export** in the
+slash menu. If a command is missing, quit before submitting any text.
+
+To switch revisions, change the value of `REV` in the block to the commit you
+reviewed and rerun the block. Pi 1.11.0 can report a new revision as up to date
 when `pi update` actually kept the old pin. Keep your work outside Pi's
 managed checkout. Pi replaces its contents when switching commits.
 
