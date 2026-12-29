@@ -5,6 +5,10 @@ use `/check-first-job` to see whether the save went through. You can finish
 the job in a terminal and read its result by ID.
 `/first-export` runs a complete synthetic CSV exercise instead.
 
+The queue and results stay in your project. After setup the sample needs
+no network connection. Pi can still use the network, and when you pick up
+your own function it runs with your permissions. Keep the folder private.
+
 ## Load the commands once
 
 Use the npm build of [Pi](https://pi.dev/) 1.11.0, Git, Node 24.24.0+ on
@@ -19,11 +23,13 @@ printf '%s\n' 'export function total({ orders }: { orders: number[] }) {' \
 printf '%s\n' '{"orders":[7,12]}' > sample.json
 ```
 
-Review the [extension](index.js) and its [one locked dependency](package-lock.json).
-Extensions run with your permissions. Set `REV` to the full commit ID you
-reviewed in this repository, then run
+Review the [extension](https://github.com/primitivesystemsdev/pi-first-worker/blob/8b91faf465d4213169e595485bcd60b114555e90/index.js)
+and its [locked dependency](https://github.com/primitivesystemsdev/pi-first-worker/blob/8b91faf465d4213169e595485bcd60b114555e90/package-lock.json).
+Pi extensions run with your permissions. You can [run the tests first](#verify-the-extension)
+without opening Pi.
 
 ```sh
+REV=8b91faf465d4213169e595485bcd60b114555e90
 npm_config_ignore_scripts=true pi --no-session --no-tools --no-mcp \
   --no-extensions --no-skills --no-prompt-templates --no-context-files \
   -e "git:github.com/primitivesystemsdev/pi-first-worker@${REV:?set REV}"
@@ -187,9 +193,27 @@ even after removing the extension.
 
 ## Verify the extension
 
-From a reviewed checkout, run `npm ci --ignore-scripts --no-audit --no-fund`
-and `npm test`. Tests use simulated terminal choices and real local workers.
-The extension registers only the three slash commands.
+To try the sample revision without installing Pi, start in a fresh parent
+directory. Use Node 24.24.0 on 24.x and npm 11. Review the files before
+running the tests.
+
+```sh
+git clone --no-checkout https://github.com/primitivesystemsdev/pi-first-worker.git &&
+cd pi-first-worker &&
+git checkout --detach 8b91faf465d4213169e595485bcd60b114555e90
+```
+
+Check `git rev-parse HEAD` against the full ID above. Stop if it differs.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund &&
+node --test index.test.js
+```
+
+The tests use simulated terminal choices and real local workers. You can
+see what happens after a lost reply, a changed input or a declined save.
+[Checks on the current version](https://github.com/primitivesystemsdev/pi-first-worker/actions/workflows/verify.yml)
+also verify that the package tells Pi to load the file under test.
 
 Adapted from the [Pi example](https://github.com/primitivesystemsdev/examples/tree/3faa6a3e27116377d861639d9469af1fa2569dec/examples/pi-first-export).
 The [extension](index.js) and [tests](index.test.js) are first-party examples covered by the [MIT license](LICENSE).
