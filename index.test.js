@@ -80,6 +80,11 @@ async function lostReply(t) {
   return { cwd, ctx, dir, queue, sample, check, checkCommand, refuses };
 }
 
+test("the Pi manifest points to the extension exercised here", () => {
+  const manifest = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  assert.deepEqual(manifest.pi?.extensions, ["./index.js"]);
+});
+
 test("only an explicitly confirmed command in the same trusted terminal project can write", async (t) => {
   const { cwd, ctx, command } = fixture(t);
   const neverPrompt = { ...ctx.ui, confirm: () => assert.fail("unexpected confirmation") };
