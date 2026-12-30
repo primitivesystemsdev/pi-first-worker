@@ -23,13 +23,13 @@ printf '%s\n' 'export function total({ orders }: { orders: number[] }) {' \
 printf '%s\n' '{"orders":[7,12]}' > sample.json
 ```
 
-Review the [extension](https://github.com/primitivesystemsdev/pi-first-worker/blob/8b91faf465d4213169e595485bcd60b114555e90/index.js)
-and its [locked dependency](https://github.com/primitivesystemsdev/pi-first-worker/blob/8b91faf465d4213169e595485bcd60b114555e90/package-lock.json).
+Review the [extension](https://github.com/primitivesystemsdev/pi-first-worker/blob/694ddb114ad39604dac4d83cd4948d00fa77910c/index.js)
+and its [locked dependency](https://github.com/primitivesystemsdev/pi-first-worker/blob/694ddb114ad39604dac4d83cd4948d00fa77910c/package-lock.json).
 Pi extensions run with your permissions. You can [run the tests first](#verify-the-extension)
 without opening Pi.
 
 ```sh
-REV=8b91faf465d4213169e595485bcd60b114555e90
+REV=694ddb114ad39604dac4d83cd4948d00fa77910c
 npm_config_ignore_scripts=true pi --no-session --no-tools --no-mcp \
   --no-extensions --no-skills --no-prompt-templates --no-context-files \
   -e "git:github.com/primitivesystemsdev/pi-first-worker@${REV:?set REV}"
@@ -60,7 +60,8 @@ Keep quick sums like this one inline in a real application.
 Check the destination before confirming. Pi creates `first-job/`, saves
 the original input as `report-1` and checks the saved bytes and job
 definition without importing your function. Expect one pending job and
-zero completed. The command refuses an existing worker directory.
+zero completed. If `first-job/` already exists, keep the original files and
+choose **/check-first-job** to check the original save. Do not submit again.
 
 ## Check the save after a restart
 
@@ -145,7 +146,7 @@ retries the same export and checks the digest and an idle queue.
 
 To use all three commands across sessions, [install the package locally](https://docs.earendil.com/pi/latest/packages).
 This example uses the npm build of Pi 1.11.0 and first-worker 0.54.0.
-Review the [pinned extension](https://github.com/primitivesystemsdev/pi-first-worker/tree/8b91faf465d4213169e595485bcd60b114555e90)
+Review the [pinned extension](https://github.com/primitivesystemsdev/pi-first-worker/tree/694ddb114ad39604dac4d83cd4948d00fa77910c)
 before running this in a private project you trust.
 
 Pi saves the pin in `.pi/settings.json`. If you commit that file, Pi can
@@ -153,7 +154,7 @@ install the extension for others who trust the project. Review any trust
 prompt during install or startup. If you decline, Pi skips project commands.
 
 ```sh
-REV=8b91faf465d4213169e595485bcd60b114555e90
+REV=694ddb114ad39604dac4d83cd4948d00fa77910c
 worker_repo=github.com/primitivesystemsdev/pi-first-worker
 npm_config_ignore_scripts=true pi install --local "git:$worker_repo@${REV:?set REV}" &&
 pi list &&
@@ -200,7 +201,7 @@ running the tests.
 ```sh
 git clone --no-checkout https://github.com/primitivesystemsdev/pi-first-worker.git &&
 cd pi-first-worker &&
-git checkout --detach 8b91faf465d4213169e595485bcd60b114555e90
+git checkout --detach 694ddb114ad39604dac4d83cd4948d00fa77910c
 ```
 
 Check `git rev-parse HEAD` against the full ID above. Stop if it differs.
