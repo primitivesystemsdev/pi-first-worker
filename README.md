@@ -3,11 +3,17 @@
 `/first-job` saves a request in SQLite. Close Pi, reopen the project and
 use `/check-first-job` to see whether the save went through. You can finish
 the job in a terminal and read its result by ID.
-`/first-export` runs a complete synthetic CSV exercise instead.
+`/first-export` runs a synthetic example. [Save or check its CSV](#try-the-csv-exercise)
+after closing Pi.
 
 The queue and results stay in your project. After setup the sample needs
 no network connection. Pi can still use the network, and when you pick up
 your own function it runs with your permissions. Keep the folder private.
+
+Already installed with `pi install --local`? Check the revision under
+**Project packages** with `pi list`. Keep that copy and restart Pi in the
+same trusted project without `-e` or `--no-extensions`.
+If you already tried saving a job, [check it first](#check-the-save-after-a-restart).
 
 ## Load the commands once
 
@@ -141,6 +147,36 @@ on one persistent host. It can contain inputs and results.
 Select **/first-export** in an empty private project and confirm.
 It creates `first-export/`, generates 100,000 rows in a separate process,
 retries the same export and checks the digest and an idle queue.
+The CSV stays in SQLite. Even if Pi closed before showing the reply,
+check the original project in a terminal. Don't repeat `/first-export`.
+
+```sh
+(cd first-export && node worker.mjs status november)
+```
+
+Stop on error or if the ID and month aren't `november` and `2026-11`.
+If the request is `pending`, let any running worker finish and check again.
+If Pi has exited and no worker is running, finish just that request.
+
+```sh
+(cd first-export && node worker.mjs work november && node worker.mjs status november)
+```
+
+Only after `succeeded`, save a new copy if `november.csv` is unused.
+Use macOS or Linux on a local disk that supports hard links.
+
+```sh
+(cd first-export && node save-csv.mjs november 2026-11 november.csv)
+```
+
+If the file already exists or you missed the save reply, check it in place.
+
+```sh
+(cd first-export && node save-csv.mjs --check november 2026-11 november.csv)
+```
+
+Expect `verified` for a byte match (100,000 rows, 2,377,880 bytes).
+Stop on any error. Keep the original database and file.
 
 ## Keep the commands in one project
 
