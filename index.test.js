@@ -277,6 +277,29 @@ test("an interrupted readback directs the user to confirm without another save",
   assert.match(message, /Don't resubmit/);
   assert.ok(message.includes("node first-job/worker.mjs confirm report-1 < sample.json"));
   assert.doesNotMatch(message, /work-next|work-checked/);
+
+  // Reopening /first-job must lead back to the original request before any setup prompt.
+  const queue = join(cwd, "first-job", "requests.sqlite");
+  const before = readFileSync(queue);
+  ctx.isProjectTrusted = () => true;
+  ctx.ui.input = ctx.ui.confirm = async () => assert.fail("unexpected setup prompt");
+  message = undefined;
+  await command("", ctx);
+  assert.match(message, /already exists.*original sample\.json.*\/check-first-job.*Don't resubmit/);
+  assert.doesNotMatch(message, /work-checked|result-checked/);
+  assert.deepEqual(readFileSync(queue), before);
+});
+
+test("first-job stops before setup on a dangling link", { skip: process.platform === "win32" }, async t => {
+  const { cwd, ctx, command } = fixture(t, "first-job");
+  const target = join(cwd, "absent");
+  symlinkSync(target, join(cwd, "first-job"));
+  ctx.ui.input = async () => assert.fail("unexpected setup prompt");
+  let message;
+  ctx.ui.notify = text => { message = text; };
+  await command("", ctx);
+  assert.match(message, /Cannot create first-job/);
+  assert.ok(!existsSync(target));
 });
 
 test("check-first-job recovers a lost reply and its terminal commands finish the job",
