@@ -89,12 +89,21 @@ export default function firstExport(pi) {
 
 async function stageJob(ctx, cwd, changed, node) {
   const { ui, signal } = ctx;
+  const dir = join(cwd, "first-job");
+  // A retry after a lost reply must not ask for a new function or sample.
+  const existing = await lstat(dir).catch(error => error.code === "ENOENT" ? undefined : null);
+  if (signal?.aborted || changed()) return;
+  if (existing !== undefined) {
+    return ui.notify(existing?.isDirectory()
+      ? "first-job already exists. Keep it and the original sample.json. If you tried to save report-1, use /check-first-job. Don't resubmit."
+      : "Cannot create first-job here. Check the path and permissions. Nothing changed.", "error");
+  }
+
   const spec = await ui.input("ESM file and named export", "./report.mts#total", { signal });
   if (!spec || signal?.aborted || changed()) return;
   if (!spec.startsWith("./") || /[\x00-\x1f\x7f]/.test(spec))
     return ui.notify("Use ./report.mts#total or a named export from a .ts or .mjs file.", "warning");
 
-  const dir = join(cwd, "first-job");
   const hint = spec.includes(".ts#")
     ? "\nIf the nearest package.json declares CommonJS, cancel and choose an .mts file for ESM."
     : "";
