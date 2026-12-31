@@ -149,6 +149,10 @@ It creates `first-export/`, generates 100,000 rows in a separate process,
 retries the same export and checks the digest and an idle queue.
 The CSV stays in SQLite. Even if Pi closed before showing the reply,
 check the original project in a terminal. Don't repeat `/first-export`.
+If that folder already exists, the command stops before the prompt.
+Keep the SQLite files together. First check that `first-export/` is the
+original folder. Stop if it’s a link. Review `worker.mjs` and verify
+its matching `first-export.sqlite`. Stop if you're unsure.
 
 ```sh
 (cd first-export && node worker.mjs status november)

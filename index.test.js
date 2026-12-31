@@ -139,9 +139,32 @@ test("a fresh project saves one CSV and a repeat leaves the existing database un
     db.close();
   }
   const before = readFileSync(file);
+  let message;
+  ctx.ui.confirm = () => assert.fail("already saved");
+  ctx.ui.notify = (text, level) => { message = text; notices.push(level); };
   await command("", ctx);
   assert.deepEqual(notices, ["info", "error"]);
+  assert.match(message, /already exists.*don't resubmit.*review worker\.mjs.*node worker\.mjs status november.*2026-11/);
+  assert.doesNotMatch(message, /fresh private directory|work-next|work november/);
   assert.deepEqual(readFileSync(file), before);
+});
+
+test("a destination created during confirmation cannot replace the original or trigger a second export", async (t) => {
+  const { cwd, ctx, command } = fixture(t);
+  const dir = join(cwd, "first-export");
+  const sentinel = "import { writeFileSync } from 'node:fs'; writeFileSync('ran', 'yes');";
+  ctx.ui.confirm = () => {
+    mkdirSync(dir);
+    writeFileSync(join(dir, "worker.mjs"), sentinel);
+    return true;
+  };
+  let reply;
+  ctx.ui.notify = (message, level) => { reply = { message, level }; };
+  await command("", ctx);
+  assert.equal(reply.level, "error");
+  assert.match(reply.message, /Could not create first-export.*don't resubmit.*status november/);
+  assert.deepEqual(readdirSync(dir), ["worker.mjs"]);
+  assert.equal(readFileSync(join(dir, "worker.mjs"), "utf8"), sentinel);
 });
 
 test("an existing link never runs a worker", { skip: process.platform === "win32" }, async (t) => {
@@ -150,6 +173,12 @@ test("an existing link never runs a worker", { skip: process.platform === "win32
   mkdirSync(other);
   writeFileSync(join(other, "worker.mjs"), "import { writeFileSync } from 'node:fs'; writeFileSync('ran', 'yes');");
   symlinkSync(other, join(cwd, "first-export"));
+  ctx.ui.confirm = () => assert.fail("linked destination");
+  ctx.ui.notify = (message, level) => {
+    assert.match(message, /Don't run anything there/);
+    assert.doesNotMatch(message, /node worker/);
+    notices.push(level);
+  };
   await command("", ctx);
   assert.deepEqual(notices, ["error"]);
   assert.deepEqual(readdirSync(other), ["worker.mjs"]);
