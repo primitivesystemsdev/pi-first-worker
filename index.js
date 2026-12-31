@@ -50,6 +50,17 @@ export default function firstExport(pi) {
       if (name === "first-job") return stageJob(ctx, cwd, changed, node);
       if (name === "check-first-job") return checkJob(ctx, cwd, changed, node);
       const dir = join(cwd, "first-export");
+      const recovery = "If you tried to save November, don't resubmit. Keep the original SQLite files together. " +
+        "In the original first-export folder, review worker.mjs and check that first-export.sqlite belongs to it. " +
+        "Only then run node worker.mjs status november. Stop on error or any ID or month other than november and 2026-11.";
+      const existing = await lstat(dir).catch(error => error.code === "ENOENT" ? undefined : null);
+      if (signal?.aborted || changed()) return;
+      if (existing !== undefined) {
+        return ctx.ui.notify(existing?.isDirectory()
+          ? "first-export already exists. " + recovery
+          : "Cannot create first-export. Check the path and permissions. Don't run anything there.", "error");
+      }
+
       const yes = await ctx.ui.confirm("Create a CSV worker?",
         `Create ${dir}, save a synthetic request, process it and retry it with Node. The CSV stays in SQLite.`,
         { signal });
@@ -78,10 +89,9 @@ export default function firstExport(pi) {
         ctx.ui.notify("first-export: 100000 rows. Retry returned the same SHA-256. Queue idle.\n" +
           "Inspect with cd first-export && node worker.mjs status november", "info");
       } catch {
-        if (signal?.aborted) return ctx.ui.notify("Stopped. Inspect first-export before retrying.", "warning");
-        ctx.ui.notify(created
-          ? "Could not verify the export. Check first-export/README.md."
-          : "Could not create first-export. Use a fresh private directory.", "error");
+        if (signal?.aborted) return ctx.ui.notify("Stopped. " + recovery, "warning");
+        const problem = created ? "Could not verify the export. " : "Could not create first-export. ";
+        ctx.ui.notify(problem + recovery, "error");
       }
     }
   }
